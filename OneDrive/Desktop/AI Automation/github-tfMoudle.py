@@ -23,15 +23,19 @@ ai_client = OpenAI(
 )
 
 def clean_markdown_url(text):
-    """Sanitizer: Strips out hidden markdown link wrappers like [github.com/](url) 
-    that break Git's internal IPv6 parser framework on Windows.
+    """Sanitizer: Robustly strips out hidden markdown link wrappers, 
+    brackets, and parentheses that leak from copy-pasting.
     """
     if not text:
         return ""
-    # Remove standard markdown link formats [text](url) leaving only the url or text context
+    # 1. Catch full markdown links like [github.com](https://...) and extract just the URL
+    text = re.sub(r'\[[^\]]+\]\(([^)]+)\)', r'\1', text)
+    # 2. Catch partial link fragments like [github.com/](https://github.com/)
     text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
-    # Remove stray brackets or protocol link noise left in configuration text
+    # 3. Aggressive cleanup of residual brackets/parentheses
     text = text.replace("[", "").replace("]", "").replace("(", "").replace(")", "")
+    # 4. If the text accidentally turned into a nested full URL protocol string, strip the noise
+    text = text.replace("https://github.com/https://github.com/", "https://github.com/")
     return text.strip()
 
 def fetch_module_compatibility():
