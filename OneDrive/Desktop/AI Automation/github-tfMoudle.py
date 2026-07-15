@@ -138,25 +138,30 @@ def run_self_correcting_agent():
     branch_name = f"automation/tf-upgrade-{TARGET_TF.replace('.', '-')}-{timestamp}-{short_id}"
 
     print(f"Creating branch: {branch_name}")
-    # FIX: Stripped clean URL string building out of the broken markdown structure
-    authed_remote_url = f"https://x-access-token:{cleaned_token}@[github.com/](https://github.com/){cleaned_repo}.git"
     
-    # Clean workspace configurations completely
+    # 1. Wipe out any broken headers hidden in the local runner git configs
     execute_shell("git config --unset-all extraheader")
     execute_shell("git config --unset-all http.extraheader")
+    execute_shell("git config --unset-all http.https://github.com/.extraheader")
     
+    # 2. Re-point origin to a perfectly clean URL string
+    clean_origin_url = f"https://x-access-token:{cleaned_token}@github.com/{cleaned_repo}.git"
+    execute_shell(f"git remote set-url origin {clean_origin_url}")
+    
+    # 3. Use an inline credential helper to override bad environment layers
+    execute_shell(f'git config credential.helper "!f() {{ echo username=x-access-token; echo password={cleaned_token}; }}; f"')
+    
+    # Set user signatures
     execute_shell("git config user.name 'Ramya Pothumanchi'")
     execute_shell("git config user.email 'ramya641555@gmail.com'")
     
-    # Track the remote explicitly to maintain unified histories
-    execute_shell(f"git remote set-url origin {authed_remote_url}")
-    
     print(f"Fetching base history from remote branch: {default_branch}...")
-    execute_shell(f"git fetch origin {default_branch}")
+    # Bypassing local config anomalies using clean flag options directly on the commands
+    execute_shell(f"git -c http.extraheader= fetch origin {default_branch}")
     
     # Checkout clean default branch and pull down changes before editing files
     execute_shell(f"git checkout {default_branch}")
-    execute_shell(f"git pull origin {default_branch}")
+    execute_shell(f"git -c http.extraheader= pull origin {default_branch}")
     execute_shell(f"git checkout -B {branch_name}")
 
     # --- 2. Gather and Process TF files ---
@@ -206,7 +211,8 @@ def run_self_correcting_agent():
     if not commit_ok:
         print("No changes to commit.")
     
-    push_ok, push_out, push_err = execute_shell(f"git push --set-upstream origin {branch_name}")
+    # Explicitly clear out config contexts using -c flag maps during the push execution
+    push_ok, push_out, push_err = execute_shell(f"git -c http.extraheader= push --set-upstream origin {branch_name}")
     if not push_ok:
         print(f"❌ Failed pushing branch. Out: {push_out} Err: {push_err}")
         sys.exit(1)
